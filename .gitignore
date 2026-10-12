@@ -1,0 +1,11 @@
+.env
+*.env.local
+
+.idea/
+.vscode/
+.docs/
+.DS_Store
+backend/bin/
+
+.playwright-mcp/
+

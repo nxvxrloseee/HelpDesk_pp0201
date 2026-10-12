@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import * as api from '../api'
+import { useCategories } from '../api/useCategories'
 import { useAuth } from '../auth/context'
 import { ErrorBox, Loading, PriorityBadge, Select, StatusBadge, Textarea } from '../components/ui'
 import { formatDate, formatDateTime, ticketNo } from '../format'
@@ -9,7 +10,6 @@ import {
   PRIORITY_LABELS,
   STATUSES,
   STATUS_LABELS,
-  type Category,
   type Priority,
   type Status,
   type Ticket,
@@ -25,7 +25,7 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
   const [ticket, setTicket] = useState<Ticket | null>(null)
   const [author, setAuthor] = useState<(User & { ticketCount?: number }) | null>(null)
   const [comments, setComments] = useState<api.CommentView[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
+  const { categories } = useCategories()
   const [error, setError] = useState<string | null>(null)
 
   const [body, setBody] = useState('')
@@ -42,7 +42,6 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
         setAuthor(admin ? await api.getUser(author.id) : author)
       })
       .catch((e) => setError(e instanceof api.ApiError ? e.message : 'Не удалось загрузить заявку'))
-    api.listCategories().then(setCategories)
     loadComments().catch(() => {})
   }, [id, admin, loadComments])
 

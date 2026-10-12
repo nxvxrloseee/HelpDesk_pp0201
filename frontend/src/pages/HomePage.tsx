@@ -3,19 +3,16 @@ import { Link } from 'react-router-dom'
 import * as api from '../api'
 import { useAuth } from '../auth/context'
 import { TicketTable } from '../components/TicketTable'
-import { Loading } from '../components/ui'
-import type { Category } from '../types'
+import { ErrorBox, Loading } from '../components/ui'
+import { useCategories } from '../api/useCategories'
 
 export function HomePage() {
   const { user } = useAuth()
   const [tickets, setTickets] = useState<api.TicketRow[] | null>(null)
-  const [categories, setCategories] = useState<Category[]>([])
+  const { categories, error: catError } = useCategories()
 
   useEffect(() => {
-    Promise.all([api.listTickets(), api.listCategories()]).then(([t, c]) => {
-      setTickets(t)
-      setCategories(c)
-    })
+    api.listTickets().then(setTickets)
   }, [])
 
   if (!tickets) return <Loading />
@@ -35,6 +32,8 @@ export function HomePage() {
           + Создать заявку
         </Link>
       </div>
+
+      <ErrorBox message={catError} />
 
       <div className="stats">
         <div className="stat">

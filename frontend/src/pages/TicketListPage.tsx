@@ -3,21 +3,17 @@ import { Link } from 'react-router-dom'
 import * as api from '../api'
 import { TicketFilters } from '../components/TicketFilters'
 import { TicketTable } from '../components/TicketTable'
-import { Loading } from '../components/ui'
-import type { Category } from '../types'
+import { useCategories } from '../api/useCategories'
+import { ErrorBox, Loading } from '../components/ui'
 
 // Один компонент для «Мои заявки» (/tickets) и «Все заявки» (/admin/tickets).
 export function TicketListPage({ admin = false }: { admin?: boolean }) {
   const [filter, setFilter] = useState<api.TicketFilter>(api.EMPTY_FILTER)
   // Результат хранится вместе с фильтром, по которому он получен: пока они не совпадают — идёт загрузка.
   const [result, setResult] = useState<{ filter: api.TicketFilter; tickets: api.TicketRow[] } | null>(null)
-  const [categories, setCategories] = useState<Category[]>([])
+  const { categories, error: catError } = useCategories()
   const tickets = result?.tickets ?? null
   const loading = result?.filter !== filter
-
-  useEffect(() => {
-    api.listCategories().then(setCategories)
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -43,6 +39,7 @@ export function TicketListPage({ admin = false }: { admin?: boolean }) {
         )}
       </div>
 
+      <ErrorBox message={catError} />
       <TicketFilters value={filter} categories={categories} onChange={setFilter} />
 
       <section className={`card card-flush${loading && tickets ? ' is-loading' : ''}`} aria-busy={loading}>

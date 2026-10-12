@@ -107,6 +107,25 @@ function findTicketFor(user: StoredUser, id: number): Ticket {
   return t
 }
 
+// ───── Запросы к Go-серверу ─────
+
+// request отправляет запрос в /api (Vite проксирует его на Go-сервер) и превращает
+// JSON-ошибку сервера {"error", "fields"} в ApiError — так же, как это делают функции на тестовых данных.
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
+  } catch {
+    throw new ApiError(0, 'Сервер недоступен. Проверьте, что backend запущен.')
+  }
+  const body = res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : null
+  if (!res.ok) {
+    if (res.status >= 500 && !body) throw new ApiError(res.status, 'Сервер недоступен. Проверьте, что backend запущен.')
+    throw new ApiError(res.status, body?.error ?? `Ошибка ${res.status}`, body?.fields ?? {})
+  }
+  return body as T
+}
+
 // ───── Проверка введённых данных ─────
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -199,9 +218,9 @@ export async function changePassword(oldPassword: string, newPassword: string): 
 
 // ───── Заявки ─────
 
-export async function listCategories(): Promise<Category[]> {
-  await delay(50)
-  return copy(db.categories)
+// Неделя 3: категории уже приходят из PostgreSQL через Go-сервер.
+export function listCategories(): Promise<Category[]> {
+  return request<Category[]>('/api/categories')
 }
 
 export interface TicketFilter {

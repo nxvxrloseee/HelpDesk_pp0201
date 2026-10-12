@@ -1,20 +1,17 @@
-import { useEffect, useState, type SubmitEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import * as api from '../api'
+import { useCategories } from '../api/useCategories'
 import { ErrorBox, Field, Input, Select, Textarea } from '../components/ui'
-import { PRIORITIES, PRIORITY_LABELS, type Category, type Priority } from '../types'
+import { PRIORITIES, PRIORITY_LABELS, type Priority } from '../types'
 
 export function TicketNewPage() {
   const navigate = useNavigate()
-  const [categories, setCategories] = useState<Category[]>([])
+  const { categories, error: catError } = useCategories()
   const [form, setForm] = useState({ title: '', description: '', categoryId: '', priority: 'medium' as Priority })
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    api.listCategories().then(setCategories)
-  }, [])
 
   async function onSubmit(e: SubmitEvent) {
     e.preventDefault()
@@ -47,7 +44,7 @@ export function TicketNewPage() {
       </div>
 
       <form className="card form-card" onSubmit={onSubmit} noValidate>
-        <ErrorBox message={error} />
+        <ErrorBox message={error ?? catError} />
         <Field label="Название" error={fields.title} hint="Коротко, например: «Не печатает принтер в бухгалтерии»">
           <Input value={form.title} maxLength={200} onChange={(e) => setForm({ ...form, title: e.target.value })} />
         </Field>

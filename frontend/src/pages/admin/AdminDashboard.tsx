@@ -2,19 +2,18 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import * as api from '../../api'
 import { TicketTable } from '../../components/TicketTable'
-import { Loading } from '../../components/ui'
-import type { Category } from '../../types'
+import { useCategories } from '../../api/useCategories'
+import { ErrorBox, Loading } from '../../components/ui'
 
 export function AdminDashboard() {
   const [stats, setStats] = useState<api.Stats | null>(null)
   const [fresh, setFresh] = useState<api.TicketRow[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
+  const { categories, error: catError } = useCategories()
 
   useEffect(() => {
-    Promise.all([api.getStats(), api.listTickets({ status: 'new' }), api.listCategories()]).then(([s, t, c]) => {
+    Promise.all([api.getStats(), api.listTickets({ status: 'new' })]).then(([s, t]) => {
       setStats(s)
       setFresh(t)
-      setCategories(c)
     })
   }, [])
 
@@ -41,6 +40,8 @@ export function AdminDashboard() {
           Все заявки
         </Link>
       </div>
+
+      <ErrorBox message={catError} />
 
       <div className="stats stats-7">
         {tiles.map((t) => (

@@ -336,7 +336,7 @@ textarea.input { resize: vertical; min-height: 80px; }
 .table tbody tr:last-child td { border-bottom: 0; }
 .row-link { cursor: pointer; }
 .row-link:hover td { background: var(--surface-2); }
-.cell-title { font-weight: 500; }
+.cell-title { font-weight: 500; min-width: 240px; }
 
 .badge {
   display: inline-block;

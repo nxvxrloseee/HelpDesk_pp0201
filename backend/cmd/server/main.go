@@ -11,9 +11,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"helpdesk/internal/auth"
 	"helpdesk/internal/config"
 	"helpdesk/internal/db"
 	"helpdesk/internal/httpapi"
+	"helpdesk/internal/users"
 )
 
 func main() {
@@ -42,9 +46,13 @@ func run() error {
 	}
 	slog.Info("база данных готова", "schema_version", version)
 
+	if err := seed(ctx, cfg, pool); err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.New(pool),
+		Handler:           httpapi.New(pool, httpapi.Options{CookieSecure: cfg.CookieSecure}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -68,6 +76,30 @@ func run() error {
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// seed создаёт администратора и (для разработки) демонстрационных пользователей.
+func seed(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) error {
+	created, err := users.EnsureAdmin(ctx, pool, auth.HashPassword, cfg.AdminEmail, cfg.AdminPassword, cfg.AdminName)
+	if err != nil {
+		return err
+	}
+	if created {
+		slog.Info("создан администратор", "email", cfg.AdminEmail)
+		if cfg.AdminPassword == config.DevPassword {
+			slog.Warn("у администратора пароль по умолчанию — для реального сервера задайте ADMIN_PASSWORD")
+		}
+	}
+	if cfg.SeedDemo {
+		n, err := users.SeedDemo(ctx, pool, auth.HashPassword, config.DevPassword)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			slog.Info("созданы демонстрационные пользователи", "count", n)
 		}
 	}
 	return nil

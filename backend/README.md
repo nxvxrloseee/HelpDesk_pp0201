@@ -3,7 +3,7 @@
 ## Запуск
 
 ```bash
-docker compose up -d          # из корня проекта: PostgreSQL 18 на localhost:5433
+docker compose up -d          # из корня проекта: PostgreSQL 18 на localhost:5434
 cd backend
 go run ./cmd/server           # http://localhost:8080, миграции применяются при старте
 ```
@@ -14,8 +14,30 @@ go run ./cmd/server           # http://localhost:8080, миграции прим
 
 | Переменная | По умолчанию |
 |---|---|
-| `DATABASE_URL` | `postgres://helpdesk:helpdesk@localhost:5433/helpdesk?sslmode=disable` |
+| `DATABASE_URL` | `postgres://helpdesk:helpdesk@localhost:5434/helpdesk?sslmode=disable` |
 | `HTTP_ADDR` | `localhost:8080` |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | `admin@helpdesk.local` / `password123` / `Сергей Админов` — администратор создаётся при первом запуске |
+| `SEED_DEMO` | `1` — создать демо-пользователей (`user@`, `ivanov@`, `smirnova@`, `kozlov@helpdesk.local`, пароль `password123`) |
+| `COOKIE_SECURE` | `0` — поставить `1`, когда сервер работает за HTTPS |
+
+Значения по умолчанию — только для разработки. На реальном сервере: свой `ADMIN_PASSWORD`, `SEED_DEMO=0`, `COOKIE_SECURE=1`.
+
+## API
+
+| Запрос | Доступ | Что делает |
+|---|---|---|
+| `GET /api/health` | все | сервер и БД работают |
+| `POST /api/auth/register` | все | регистрация (роль всегда `user`), сразу выполняет вход |
+| `POST /api/auth/login` | все | вход, ставит cookie `helpdesk_session` (HttpOnly, SameSite=Lax, 7 дней) |
+| `POST /api/auth/logout` | все | выход: удаляет сессию в БД и cookie |
+| `GET /api/me` | вошедший | текущий пользователь (401, если не вошёл) |
+| `PATCH /api/me` | вошедший | изменить имя, email, телефон |
+| `PUT /api/me/password` | вошедший | сменить пароль; остальные сессии пользователя завершаются |
+| `GET /api/categories` | вошедший | категории заявок |
+| `GET /api/admin/users/{id}` | администратор | данные пользователя и число его заявок |
+
+Ошибки: `{"error": "текст", "fields": {"поле": "текст"}}`; коды 400, 401, 403, 404, 415 (не JSON), 422 (ошибки полей).
+Запросы с телом принимаются только как `Content-Type: application/json` — вместе с SameSite-cookie это защита от CSRF.
 
 ## Тесты
 
@@ -24,7 +46,7 @@ go run ./cmd/server           # http://localhost:8080, миграции прим
 
 ```bash
 docker compose exec db createdb -U helpdesk helpdesk_test   # один раз
-TEST_DATABASE_URL='postgres://helpdesk:helpdesk@localhost:5433/helpdesk_test?sslmode=disable' \
+TEST_DATABASE_URL='postgres://helpdesk:helpdesk@localhost:5434/helpdesk_test?sslmode=disable' \
   go test -p 1 ./...
 ```
 
@@ -45,7 +67,9 @@ docker compose exec db psql -U helpdesk        # консоль psql
 cmd/server/        точка входа: настройки → БД → миграции → HTTP
 internal/config/   переменные окружения
 internal/db/       подключение к PostgreSQL, миграции
-internal/httpapi/  маршруты, JSON-ответы, лог запросов
+internal/auth/     bcrypt, сессии, cookie
+internal/users/    пользователи: хранение, проверка данных, начальное заполнение
+internal/httpapi/  маршруты, проверка прав, JSON-ответы, лог запросов
 internal/tickets/  заявки и категории
 migrations/        SQL-миграции (встраиваются в бинарник)
 ```

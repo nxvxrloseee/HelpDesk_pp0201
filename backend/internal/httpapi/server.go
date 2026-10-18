@@ -3,25 +3,45 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"helpdesk/internal/auth"
 	"helpdesk/internal/tickets"
+	"helpdesk/internal/users"
 )
 
-type Server struct {
-	db *pgxpool.Pool
+type Options struct {
+	CookieSecure bool // ставить cookie с флагом Secure (сервер за HTTPS)
 }
 
-func New(db *pgxpool.Pool) http.Handler {
-	s := &Server{db: db}
+type Server struct {
+	db   *pgxpool.Pool
+	opts Options
+}
+
+func New(db *pgxpool.Pool, opts Options) http.Handler {
+	s := &Server{db: db, opts: opts}
 	mux := http.NewServeMux()
 
+	// Открытые маршруты.
 	mux.HandleFunc("GET /api/health", s.health)
-	mux.HandleFunc("GET /api/categories", s.listCategories)
+	mux.HandleFunc("POST /api/auth/register", s.register)
+	mux.HandleFunc("POST /api/auth/login", s.login)
+	mux.HandleFunc("POST /api/auth/logout", s.logout)
+
+	// Только для вошедших.
+	mux.HandleFunc("GET /api/me", s.authed(s.me))
+	mux.HandleFunc("PATCH /api/me", s.authed(s.updateMe))
+	mux.HandleFunc("PUT /api/me/password", s.authed(s.changePassword))
+	mux.HandleFunc("GET /api/categories", s.authed(s.listCategories))
+
+	// Только для администратора.
+	mux.HandleFunc("GET /api/admin/users/{id}", s.adminOnly(s.adminUser))
 
 	// Всё остальное под /api — JSON 404, а не стандартная текстовая страница.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +49,48 @@ func New(db *pgxpool.Pool) http.Handler {
 	})
 
 	return logRequests(mux)
+}
+
+// authedHandler получает уже проверенного пользователя — обработчику не нужно думать о сессиях.
+type authedHandler func(w http.ResponseWriter, r *http.Request, u users.User)
+
+// authed пропускает запрос дальше, только если в cookie действующая сессия; иначе 401.
+func (s *Server) authed(h authedHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, err := s.currentUser(r)
+		if errors.Is(err, auth.ErrNoSession) || errors.Is(err, users.ErrNotFound) {
+			writeError(w, http.StatusUnauthorized, "Требуется вход в систему")
+			return
+		}
+		if err != nil {
+			internalError(w, r, err)
+			return
+		}
+		h(w, r, u)
+	}
+}
+
+// adminOnly — как authed, но вошедший обычный пользователь получает 403.
+func (s *Server) adminOnly(h authedHandler) http.HandlerFunc {
+	return s.authed(func(w http.ResponseWriter, r *http.Request, u users.User) {
+		if u.Role != users.RoleAdmin {
+			writeError(w, http.StatusForbidden, "Доступно только администратору")
+			return
+		}
+		h(w, r, u)
+	})
+}
+
+func (s *Server) currentUser(r *http.Request) (users.User, error) {
+	c, err := r.Cookie(auth.CookieName)
+	if err != nil || c.Value == "" {
+		return users.User{}, auth.ErrNoSession
+	}
+	id, err := auth.UserIDBySession(r.Context(), s.db, c.Value)
+	if err != nil {
+		return users.User{}, err
+	}
+	return users.ByID(r.Context(), s.db, id)
 }
 
 // health показывает, что сервер жив и база отвечает.
@@ -43,7 +105,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "db": "ok"})
 }
 
-func (s *Server) listCategories(w http.ResponseWriter, r *http.Request) {
+func (s *Server) listCategories(w http.ResponseWriter, r *http.Request, _ users.User) {
 	cats, err := tickets.ListCategories(r.Context(), s.db)
 	if err != nil {
 		internalError(w, r, err)

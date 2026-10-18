@@ -13,7 +13,7 @@ import (
 )
 
 // Тесты работают с отдельной базой, потому что откатывают схему целиком.
-// Запуск: TEST_DATABASE_URL=postgres://helpdesk:helpdesk@localhost:5433/helpdesk_test?sslmode=disable go test ./...
+// Запуск: TEST_DATABASE_URL=postgres://helpdesk:helpdesk@localhost:5434/helpdesk_test?sslmode=disable go test ./...
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")

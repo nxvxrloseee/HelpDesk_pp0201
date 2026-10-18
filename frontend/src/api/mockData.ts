@@ -1,13 +1,14 @@
-// Тестовые данные для недели 2 (интерфейс без сервера). У всех пользователей пароль password123.
+// Тестовые заявки и переписка (до переезда в БД, инкременты 2–4). Пользователи здесь — только справочник
+// имён: они совпадают с демо-пользователями в БД (backend/internal/users/seed.go), пароли хранит сервер.
 
 import type { Category, Comment, Ticket, User } from '../types'
 
-export const mockUsers: (User & { password: string })[] = [
-  { id: 1, email: 'admin@helpdesk.local', fullName: 'Сергей Админов', phone: '+7 900 100-00-01', role: 'admin', createdAt: '2026-09-01T08:00:00Z', password: 'password123' },
-  { id: 2, email: 'user@helpdesk.local', fullName: 'Анна Петрова', phone: '+7 912 345-67-89', role: 'user', createdAt: '2026-09-03T10:15:00Z', password: 'password123' },
-  { id: 3, email: 'ivanov@helpdesk.local', fullName: 'Дмитрий Иванов', phone: '+7 921 555-12-34', role: 'user', createdAt: '2026-09-05T12:40:00Z', password: 'password123' },
-  { id: 4, email: 'smirnova@helpdesk.local', fullName: 'Ольга Смирнова', phone: null, role: 'user', createdAt: '2026-09-10T07:30:00Z', password: 'password123' },
-  { id: 5, email: 'kozlov@helpdesk.local', fullName: 'Павел Козлов', phone: null, role: 'user', createdAt: '2026-09-15T14:05:00Z', password: 'password123' },
+export const mockUsers: User[] = [
+  { id: 1, email: 'admin@helpdesk.local', fullName: 'Сергей Админов', phone: '+7 900 100-00-01', role: 'admin', createdAt: '2026-09-01T08:00:00Z' },
+  { id: 2, email: 'user@helpdesk.local', fullName: 'Анна Петрова', phone: '+7 912 345-67-89', role: 'user', createdAt: '2026-09-03T10:15:00Z' },
+  { id: 3, email: 'ivanov@helpdesk.local', fullName: 'Дмитрий Иванов', phone: '+7 921 555-12-34', role: 'user', createdAt: '2026-09-05T12:40:00Z' },
+  { id: 4, email: 'smirnova@helpdesk.local', fullName: 'Ольга Смирнова', phone: null, role: 'user', createdAt: '2026-09-10T07:30:00Z' },
+  { id: 5, email: 'kozlov@helpdesk.local', fullName: 'Павел Козлов', phone: null, role: 'user', createdAt: '2026-09-15T14:05:00Z' },
 ]
 
 export const mockCategories: Category[] = [

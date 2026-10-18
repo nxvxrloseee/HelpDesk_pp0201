@@ -1,6 +1,9 @@
 // Слой доступа к данным. Сигнатуры повторяют REST API из docs/design.md (раздел 7).
-// Пока (неделя 2) данные берутся из mockData и хранятся в localStorage браузера;
-// когда появится Go-сервер, тела функций заменятся на fetch('/api/...'), а страницы не изменятся.
+//
+// Разработка инкрементная (docs/design.md, раздел 9), поэтому сейчас здесь две части:
+//   • через Go-сервер: аккаунты, профиль, категории, данные пользователя для админа (инкремент 1, неделя 4);
+//   • на тестовых данных (mockData + localStorage): заявки, переписка, статистика — переедут
+//     на сервер в инкрементах 2–6. Страницы при этом не меняются.
 
 import type { Category, Comment, Priority, Role, Status, Ticket, User } from '../types'
 import { mockCategories, mockComments, mockTickets, mockUsers } from './mockData'
@@ -16,31 +19,104 @@ export class ApiError extends Error {
   }
 }
 
-type StoredUser = User & { password: string }
+// ───── Запросы к Go-серверу ─────
+
+const SERVER_DOWN = 'Сервер недоступен. Проверьте, что backend запущен.'
+
+// request отправляет запрос в /api (Vite проксирует его на Go-сервер) и превращает
+// JSON-ошибку сервера {"error", "fields"} в ApiError. Cookie сессии браузер отправляет сам.
+async function request<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {}
+  let res: Response
+  try {
+    res = await fetch(path, {
+      ...rest,
+      headers: json === undefined ? rest.headers : { 'Content-Type': 'application/json', ...rest.headers },
+      body: json === undefined ? rest.body : JSON.stringify(json),
+    })
+  } catch {
+    throw new ApiError(0, SERVER_DOWN)
+  }
+  const body = res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : null
+  if (!res.ok) {
+    if (res.status >= 500 && !body) throw new ApiError(res.status, SERVER_DOWN)
+    throw new ApiError(res.status, body?.error ?? `Ошибка ${res.status}`, body?.fields ?? {})
+  }
+  return body as T
+}
+
+// Текущий пользователь нужен функциям на тестовых данных (чьи заявки показывать, кто автор).
+// Его сообщает сервер при входе/регистрации/проверке сессии.
+let sessionUser: User | null = null
+
+// ───── Аккаунты и профиль (сервер) ─────
+
+export async function login(email: string, password: string): Promise<User> {
+  sessionUser = await request<User>('/api/auth/login', { method: 'POST', json: { email, password } })
+  return sessionUser
+}
+
+export async function register(input: { fullName: string; email: string; password: string }): Promise<User> {
+  sessionUser = await request<User>('/api/auth/register', { method: 'POST', json: input })
+  return sessionUser
+}
+
+export async function logout(): Promise<void> {
+  await request<null>('/api/auth/logout', { method: 'POST' })
+  sessionUser = null
+}
+
+// me возвращает null, если вход не выполнен (401) — это нормальное состояние, а не ошибка.
+export async function me(): Promise<User | null> {
+  try {
+    sessionUser = await request<User>('/api/me')
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) sessionUser = null
+    else throw e
+  }
+  return sessionUser
+}
+
+export async function updateProfile(input: { fullName: string; email: string; phone: string }): Promise<User> {
+  sessionUser = await request<User>('/api/me', { method: 'PATCH', json: input })
+  return sessionUser
+}
+
+export async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
+  await request<null>('/api/me/password', { method: 'PUT', json: { oldPassword, newPassword } })
+}
+
+export function listCategories(): Promise<Category[]> {
+  return request<Category[]>('/api/categories')
+}
+
+export async function getUser(id: number): Promise<User & { ticketCount: number }> {
+  const u = await request<User & { ticketCount: number }>(`/api/admin/users/${id}`)
+  // Заявки пока в тестовых данных — считаем по ним, чтобы число совпадало с таблицей (до недели 5).
+  return { ...u, ticketCount: db.tickets.filter((t) => t.userId === id).length }
+}
+
+// ───── Тестовые данные (заявки, переписка, статистика) ─────
 
 interface DB {
-  users: StoredUser[]
-  categories: Category[]
+  users: User[] // справочник имён авторов; совпадает с демо-пользователями в БД (id 1–5)
   tickets: Ticket[]
   comments: Comment[]
 }
 
-const DB_KEY = 'helpdesk-mock-db-v1'
-const SESSION_KEY = 'helpdesk-session'
+const DB_KEY = 'helpdesk-mock-db-v2'
 
 function load(): DB {
   try {
+    // Данные недели 2 (с паролями и мнимой сессией) больше не нужны.
+    localStorage.removeItem('helpdesk-mock-db-v1')
+    localStorage.removeItem('helpdesk-session')
     const raw = localStorage.getItem(DB_KEY)
     if (raw) return JSON.parse(raw) as DB
   } catch {
     // нет доступа к localStorage или испорченные данные — начинаем с тестовых
   }
-  return structuredClone({
-    users: mockUsers,
-    categories: mockCategories,
-    tickets: mockTickets,
-    comments: mockComments,
-  })
+  return structuredClone({ users: mockUsers, tickets: mockTickets, comments: mockComments })
 }
 
 const db = load()
@@ -50,24 +126,6 @@ function save() {
     localStorage.setItem(DB_KEY, JSON.stringify(db))
   } catch {
     // данные останутся только до перезагрузки страницы
-  }
-}
-
-function sessionUserId(): number | null {
-  try {
-    const v = localStorage.getItem(SESSION_KEY)
-    return v ? Number(v) : null
-  } catch {
-    return null
-  }
-}
-
-function setSession(userId: number | null) {
-  try {
-    if (userId === null) localStorage.removeItem(SESSION_KEY)
-    else localStorage.setItem(SESSION_KEY, String(userId))
-  } catch {
-    // без localStorage вход не переживёт перезагрузку
   }
 }
 
@@ -81,25 +139,29 @@ const now = () => new Date().toISOString()
 // Настоящий сервер всегда присылает новый JSON; отдаём копии, чтобы страницы не держали ссылки на «базу».
 const copy = <T>(x: T): T => structuredClone(x)
 
-function publicUser(u: StoredUser): User {
-  const { password: _password, ...rest } = u
-  return rest
+function currentUser(): User {
+  if (!sessionUser) throw new ApiError(401, 'Требуется вход в систему')
+  return sessionUser
 }
 
-function currentUser(): StoredUser {
-  const id = sessionUserId()
-  const u = db.users.find((x) => x.id === id)
-  if (!u) throw new ApiError(401, 'Требуется вход в систему')
-  return u
-}
-
-function requireAdmin(): StoredUser {
+function requireAdmin(): User {
   const u = currentUser()
   if (u.role !== 'admin') throw new ApiError(403, 'Доступно только администратору')
   return u
 }
 
-function findTicketFor(user: StoredUser, id: number): Ticket {
+// Автор по id: из справочника демо-пользователей, сам вошедший пользователь или заглушка
+// (пользователи, зарегистрированные на неделе 4, есть только в БД).
+function userById(id: number): User {
+  return (
+    db.users.find((u) => u.id === id) ??
+    (sessionUser?.id === id
+      ? sessionUser
+      : { id, email: '—', fullName: `Пользователь #${id}`, phone: null, role: 'user', createdAt: now() })
+  )
+}
+
+function findTicketFor(user: User, id: number): Ticket {
   const t = db.tickets.find((x) => x.id === id)
   if (!t || (user.role !== 'admin' && t.userId !== user.id)) {
     throw new ApiError(404, 'Заявка не найдена')
@@ -107,120 +169,8 @@ function findTicketFor(user: StoredUser, id: number): Ticket {
   return t
 }
 
-// ───── Запросы к Go-серверу ─────
-
-// request отправляет запрос в /api (Vite проксирует его на Go-сервер) и превращает
-// JSON-ошибку сервера {"error", "fields"} в ApiError — так же, как это делают функции на тестовых данных.
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response
-  try {
-    res = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
-  } catch {
-    throw new ApiError(0, 'Сервер недоступен. Проверьте, что backend запущен.')
-  }
-  const body = res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : null
-  if (!res.ok) {
-    if (res.status >= 500 && !body) throw new ApiError(res.status, 'Сервер недоступен. Проверьте, что backend запущен.')
-    throw new ApiError(res.status, body?.error ?? `Ошибка ${res.status}`, body?.fields ?? {})
-  }
-  return body as T
-}
-
-// ───── Проверка введённых данных ─────
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-function validateProfile(fullName: string, email: string, selfId?: number) {
-  const fields: Record<string, string> = {}
-  if (fullName.trim().length < 2) fields.fullName = 'Введите имя (минимум 2 символа)'
-  if (!EMAIL_RE.test(email.trim())) fields.email = 'Некорректный email'
-  else if (db.users.some((u) => u.id !== selfId && u.email.toLowerCase() === email.trim().toLowerCase())) {
-    fields.email = 'Этот email уже зарегистрирован'
-  }
-  return fields
-}
-
-function validatePassword(password: string) {
-  if (password.length < 8) return 'Пароль должен быть не короче 8 символов'
-  if (!/[a-zA-Zа-яА-Я]/.test(password) || !/\d/.test(password)) return 'Пароль должен содержать буквы и цифры'
-  return null
-}
-
 function fail(fields: Record<string, string>) {
   if (Object.keys(fields).length > 0) throw new ApiError(422, 'Проверьте введённые данные', fields)
-}
-
-// ───── Авторизация и профиль ─────
-
-export async function login(email: string, password: string): Promise<User> {
-  await delay()
-  const u = db.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase())
-  if (!u || u.password !== password) throw new ApiError(401, 'Неверный email или пароль')
-  setSession(u.id)
-  return publicUser(u)
-}
-
-export async function register(input: { fullName: string; email: string; password: string }): Promise<User> {
-  await delay()
-  const fields = validateProfile(input.fullName, input.email)
-  const pwErr = validatePassword(input.password)
-  if (pwErr) fields.password = pwErr
-  fail(fields)
-  const u: StoredUser = {
-    id: nextId(db.users),
-    email: input.email.trim(),
-    fullName: input.fullName.trim(),
-    phone: null,
-    role: 'user', // через регистрацию администратором стать нельзя
-    createdAt: now(),
-    password: input.password,
-  }
-  db.users.push(u)
-  save()
-  setSession(u.id)
-  return publicUser(u)
-}
-
-export async function logout(): Promise<void> {
-  await delay(50)
-  setSession(null)
-}
-
-export async function me(): Promise<User | null> {
-  await delay(50)
-  const id = sessionUserId()
-  const u = db.users.find((x) => x.id === id)
-  return u ? publicUser(u) : null
-}
-
-export async function updateProfile(input: { fullName: string; email: string; phone: string }): Promise<User> {
-  await delay()
-  const u = currentUser()
-  fail(validateProfile(input.fullName, input.email, u.id))
-  u.fullName = input.fullName.trim()
-  u.email = input.email.trim()
-  u.phone = input.phone.trim() || null
-  save()
-  return publicUser(u)
-}
-
-export async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
-  await delay()
-  const u = currentUser()
-  const fields: Record<string, string> = {}
-  if (u.password !== oldPassword) fields.oldPassword = 'Неверный текущий пароль'
-  const pwErr = validatePassword(newPassword)
-  if (pwErr) fields.newPassword = pwErr
-  fail(fields)
-  u.password = newPassword
-  save()
-}
-
-// ───── Заявки ─────
-
-// Неделя 3: категории уже приходят из PostgreSQL через Go-сервер.
-export function listCategories(): Promise<Category[]> {
-  return request<Category[]>('/api/categories')
 }
 
 export interface TicketFilter {
@@ -252,15 +202,13 @@ export async function listTickets(f: TicketFilter = {}): Promise<TicketRow[]> {
   const dir = f.sort === 'created_asc' ? 1 : -1
   return [...list]
     .sort((a, b) => dir * a.createdAt.localeCompare(b.createdAt))
-    .map((t) => ({ ...t, authorName: db.users.find((x) => x.id === t.userId)?.fullName ?? '—' }))
+    .map((t) => ({ ...t, authorName: userById(t.userId).fullName }))
 }
 
 export async function getTicket(id: number): Promise<{ ticket: Ticket; author: User }> {
   await delay()
-  const u = currentUser()
-  const ticket = findTicketFor(u, id)
-  const author = db.users.find((x) => x.id === ticket.userId)!
-  return { ticket: copy(ticket), author: publicUser(author) }
+  const ticket = findTicketFor(currentUser(), id)
+  return { ticket: copy(ticket), author: copy(userById(ticket.userId)) }
 }
 
 export async function createTicket(input: {
@@ -277,7 +225,7 @@ export async function createTicket(input: {
   const description = input.description.trim()
   if (title.length < 3 || title.length > 200) fields.title = 'Название — от 3 до 200 символов'
   if (description.length < 10) fields.description = 'Опишите проблему подробнее (минимум 10 символов)'
-  if (!db.categories.some((c) => c.id === input.categoryId)) fields.categoryId = 'Выберите категорию'
+  if (!mockCategories.some((c) => c.id === input.categoryId)) fields.categoryId = 'Выберите категорию'
   fail(fields)
   const t: Ticket = {
     id: nextId(db.tickets),
@@ -310,8 +258,6 @@ export async function updateTicket(id: number, patch: { status?: Status; priorit
   return copy(t)
 }
 
-// ───── Комментарии ─────
-
 export interface CommentView extends Comment {
   author: { id: number; fullName: string; role: Role }
 }
@@ -323,7 +269,7 @@ export async function listComments(ticketId: number): Promise<CommentView[]> {
     .filter((c) => c.ticketId === ticketId)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .map((c) => {
-      const a = db.users.find((u) => u.id === c.authorId)!
+      const a = userById(c.authorId)
       return { ...c, author: { id: a.id, fullName: a.fullName, role: a.role } }
     })
 }
@@ -339,8 +285,6 @@ export async function addComment(ticketId: number, body: string): Promise<void> 
   t.updatedAt = now()
   save()
 }
-
-// ───── Администратор ─────
 
 export interface Stats {
   total: number
@@ -368,19 +312,11 @@ export async function getStats(): Promise<Stats> {
   }
 }
 
-export async function getUser(id: number): Promise<User & { ticketCount: number }> {
-  await delay()
-  requireAdmin()
-  const u = db.users.find((x) => x.id === id)
-  if (!u) throw new ApiError(404, 'Пользователь не найден')
-  return { ...publicUser(u), ticketCount: db.tickets.filter((t) => t.userId === id).length }
-}
-
-// Сброс тестовых данных (кнопка на странице входа — удобно для демонстрации).
+// Сброс тестовых заявок и переписки (кнопка на странице входа — удобно для демонстрации).
+// Аккаунты хранятся в БД и не сбрасываются.
 export function resetMockData() {
   try {
     localStorage.removeItem(DB_KEY)
-    localStorage.removeItem(SESSION_KEY)
   } catch {
     // ничего страшного
   }

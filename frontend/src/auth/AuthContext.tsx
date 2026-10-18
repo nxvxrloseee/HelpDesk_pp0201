@@ -8,10 +8,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    api.me().then((u) => {
-      setUser(u)
-      setLoading(false)
-    })
+    // Сервер недоступен — считаем, что вход не выполнен: на странице входа будет видна ошибка.
+    api
+      .me()
+      .then(setUser)
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false))
   }, [])
 
   const value: AuthState = {

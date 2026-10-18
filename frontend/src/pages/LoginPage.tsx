@@ -77,7 +77,7 @@ export function LoginPage() {
             </button>
           ))}
           <button type="button" className="btn btn-ghost btn-sm" onClick={resetMockData}>
-            Сбросить тестовые данные
+            Сбросить тестовые заявки
           </button>
         </div>
       </div>

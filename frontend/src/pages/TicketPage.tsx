@@ -27,6 +27,8 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
   const [comments, setComments] = useState<api.CommentView[]>([])
   const { categories } = useCategories()
   const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState<string | null>(null)
 
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
@@ -45,11 +47,25 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
     loadComments().catch(() => {})
   }, [id, admin, loadComments])
 
+  // Поля управления «контролируемые»: пока сервер не подтвердил изменение, в них остаётся прежнее значение,
+  // поэтому при ошибке ничего откатывать не нужно.
   async function change(patch: { status?: Status; priority?: Priority }) {
+    setSaving(true)
+    setError(null)
+    setSaved(null)
     try {
       setTicket(await api.updateTicket(id, patch))
+      setSaved(
+        patch.status === 'closed'
+          ? 'Заявка закрыта'
+          : patch.status
+            ? `Статус: ${STATUS_LABELS[patch.status]}`
+            : `Приоритет: ${PRIORITY_LABELS[patch.priority!]}`,
+      )
     } catch (e) {
       setError(e instanceof api.ApiError ? e.message : 'Не удалось сохранить')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -178,7 +194,11 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
               <h2>Управление</h2>
               <label className="field">
                 <span className="field-label">Статус</span>
-                <Select value={ticket.status} onChange={(e) => change({ status: e.target.value as Status })}>
+                <Select
+                  value={ticket.status}
+                  disabled={saving}
+                  onChange={(e) => change({ status: e.target.value as Status })}
+                >
                   {STATUSES.map((s) => (
                     <option key={s} value={s}>
                       {STATUS_LABELS[s]}
@@ -188,7 +208,11 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
               </label>
               <label className="field">
                 <span className="field-label">Приоритет</span>
-                <Select value={ticket.priority} onChange={(e) => change({ priority: e.target.value as Priority })}>
+                <Select
+                  value={ticket.priority}
+                  disabled={saving}
+                  onChange={(e) => change({ priority: e.target.value as Priority })}
+                >
                   {PRIORITIES.map((p) => (
                     <option key={p} value={p}>
                       {PRIORITY_LABELS[p]}
@@ -197,10 +221,17 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
                 </Select>
               </label>
               {ticket.status === 'done' && (
-                <button className="btn btn-primary btn-block" onClick={() => change({ status: 'closed' })}>
+                <button
+                  className="btn btn-primary btn-block"
+                  disabled={saving}
+                  onClick={() => change({ status: 'closed' })}
+                >
                   Закрыть заявку
                 </button>
               )}
+              <p className="muted small" role="status">
+                {saving ? 'Сохранение…' : saved ? `✓ ${saved}` : '\u00a0'}
+              </p>
             </section>
           )}
 

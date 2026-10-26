@@ -17,7 +17,7 @@ go run ./cmd/server           # http://localhost:8080, миграции прим
 | `DATABASE_URL` | `postgres://helpdesk:helpdesk@localhost:5434/helpdesk?sslmode=disable` |
 | `HTTP_ADDR` | `localhost:8080` |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | `admin@helpdesk.local` / `password123` / `Сергей Админов` — администратор создаётся при первом запуске |
-| `SEED_DEMO` | `1` — создать демо-пользователей (`user@`, `ivanov@`, `smirnova@`, `kozlov@helpdesk.local`, пароль `password123`) |
+| `SEED_DEMO` | `1` — создать демо-пользователей (`user@`, `ivanov@`, `smirnova@`, `kozlov@helpdesk.local`, пароль `password123`) и 18 демо-заявок (только если таблица заявок пуста) |
 | `COOKIE_SECURE` | `0` — поставить `1`, когда сервер работает за HTTPS |
 
 Значения по умолчанию — только для разработки. На реальном сервере: свой `ADMIN_PASSWORD`, `SEED_DEMO=0`, `COOKIE_SECURE=1`.
@@ -34,6 +34,9 @@ go run ./cmd/server           # http://localhost:8080, миграции прим
 | `PATCH /api/me` | вошедший | изменить имя, email, телефон |
 | `PUT /api/me/password` | вошедший | сменить пароль; остальные сессии пользователя завершаются |
 | `GET /api/categories` | вошедший | категории заявок |
+| `GET /api/tickets` | вошедший | заявки с именем автора, новые сверху: пользователю — свои, администратору — все |
+| `POST /api/tickets` | пользователь | создать заявку (`title`, `description`, `categoryId`, `priority`); статус `new`, номер и даты ставит БД |
+| `GET /api/tickets/{id}` | автор или администратор | `{ticket, author}`; чужая заявка — 404 |
 | `GET /api/admin/users/{id}` | администратор | данные пользователя и число его заявок |
 
 Ошибки: `{"error": "текст", "fields": {"поле": "текст"}}`; коды 400, 401, 403, 404, 415 (не JSON), 422 (ошибки полей).
@@ -70,6 +73,6 @@ internal/db/       подключение к PostgreSQL, миграции
 internal/auth/     bcrypt, сессии, cookie
 internal/users/    пользователи: хранение, проверка данных, начальное заполнение
 internal/httpapi/  маршруты, проверка прав, JSON-ответы, лог запросов
-internal/tickets/  заявки и категории
+internal/tickets/  заявки, категории, демо-заявки
 migrations/        SQL-миграции (встраиваются в бинарник)
 ```

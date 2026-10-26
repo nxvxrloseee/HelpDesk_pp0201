@@ -176,3 +176,66 @@ func TestSeedDemoTickets(t *testing.T) {
 		t.Errorf("у user@ %d заявок, ожидалось 8", len(list.List))
 	}
 }
+
+func TestUpdateTicket(t *testing.T) {
+	srv, pool := setup(t)
+	anna := newClient(t, srv)
+	register(t, anna, "anna@mail.ru")
+	created := createTicket(t, anna, "Не печатает принтер").Body
+	path := fmt.Sprintf("/api/tickets/%v", created["id"])
+
+	// Менять статус может только администратор.
+	expect(t, newClient(t, srv).do("PATCH", path, map[string]string{"status": "done"}), http.StatusUnauthorized)
+	expect(t, anna.do("PATCH", path, map[string]string{"status": "done"}), http.StatusForbidden)
+
+	admin := loginAdmin(t, srv, pool)
+	patch := func(body map[string]string) map[string]any {
+		t.Helper()
+		r := admin.do("PATCH", path, body)
+		expect(t, r, http.StatusOK)
+		return r.Body
+	}
+
+	b := patch(map[string]string{"status": "in_progress"})
+	if b["status"] != "in_progress" || b["priority"] != "high" || b["closedAt"] != nil || b["updatedAt"] == created["updatedAt"] {
+		t.Fatalf("после смены статуса: %v", b)
+	}
+
+	b = patch(map[string]string{"priority": "critical"})
+	if b["status"] != "in_progress" || b["priority"] != "critical" {
+		t.Fatalf("приоритет поменялся вместе со статусом: %v", b)
+	}
+
+	// То же значение — ничего не изменилось, дата обновления прежняя.
+	if again := patch(map[string]string{"priority": "critical"}); again["updatedAt"] != b["updatedAt"] {
+		t.Errorf("дата обновления сдвинулась без изменений: %v → %v", b["updatedAt"], again["updatedAt"])
+	}
+
+	// Закрытие ставит дату закрытия; повторное закрытие её не сдвигает; возврат в работу стирает.
+	closed := patch(map[string]string{"status": "closed"})
+	if closed["closedAt"] == nil {
+		t.Fatalf("у закрытой заявки нет даты закрытия: %v", closed)
+	}
+	if again := patch(map[string]string{"status": "closed", "priority": "low"}); again["closedAt"] != closed["closedAt"] {
+		t.Errorf("повторное закрытие сдвинуло дату: %v → %v", closed["closedAt"], again["closedAt"])
+	}
+	if reopened := patch(map[string]string{"status": "in_progress"}); reopened["closedAt"] != nil {
+		t.Errorf("у открытой заново заявки осталась дата закрытия: %v", reopened)
+	}
+
+	// Автор видит изменения администратора.
+	one := anna.do("GET", path, nil)
+	if tk, _ := one.Body["ticket"].(map[string]any); tk["status"] != "in_progress" || tk["priority"] != "low" {
+		t.Errorf("автор видит %v", one.Body["ticket"])
+	}
+
+	// Ошибки.
+	r := admin.do("PATCH", path, map[string]string{"status": "lost", "priority": "urgent"})
+	expect(t, r, http.StatusUnprocessableEntity)
+	if field(r, "status") == "" || field(r, "priority") == "" {
+		t.Errorf("нет ошибок полей: %v", r.Body)
+	}
+	expect(t, admin.do("PATCH", path, map[string]string{}), http.StatusUnprocessableEntity)
+	expect(t, admin.do("PATCH", path, map[string]string{"title": "Другое название"}), http.StatusBadRequest)
+	expect(t, admin.do("PATCH", "/api/tickets/999", map[string]string{"status": "done"}), http.StatusNotFound)
+}

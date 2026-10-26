@@ -88,3 +88,32 @@ func (s *Server) ticketFor(w http.ResponseWriter, r *http.Request, u users.User)
 	}
 	return t, true
 }
+
+// PATCH /api/tickets/{id} — администратор меняет статус и/или приоритет, закрывает заявку.
+// Любой статус можно выставить вручную (docs/design.md, раздел 4): например, закрыть дубликат
+// или вернуть в работу закрытую по ошибке заявку.
+func (s *Server) updateTicket(w http.ResponseWriter, r *http.Request, _ users.User) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Заявка не найдена")
+		return
+	}
+	var in tickets.Patch
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if f := in.Validate(); !f.Empty() {
+		writeFields(w, f)
+		return
+	}
+	t, err := tickets.Update(r.Context(), s.db, id, in)
+	if errors.Is(err, tickets.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Заявка не найдена")
+		return
+	}
+	if err != nil {
+		internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}

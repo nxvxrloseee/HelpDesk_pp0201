@@ -44,6 +44,7 @@ func New(db *pgxpool.Pool, opts Options) http.Handler {
 	mux.HandleFunc("GET /api/tickets/{id}", s.authed(s.getTicket))
 
 	// Только для администратора.
+	mux.HandleFunc("PATCH /api/tickets/{id}", s.adminOnly(s.updateTicket))
 	mux.HandleFunc("GET /api/admin/users/{id}", s.adminOnly(s.adminUser))
 
 	// Всё остальное под /api — JSON 404, а не стандартная текстовая страница.

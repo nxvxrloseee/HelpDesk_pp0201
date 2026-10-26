@@ -31,6 +31,23 @@ func (p Priority) Valid() bool {
 
 type Status string
 
+const (
+	StatusNew        Status = "new"
+	StatusAccepted   Status = "accepted"
+	StatusInProgress Status = "in_progress"
+	StatusWaiting    Status = "waiting"
+	StatusDone       Status = "done"
+	StatusClosed     Status = "closed"
+)
+
+func (s Status) Valid() bool {
+	switch s {
+	case StatusNew, StatusAccepted, StatusInProgress, StatusWaiting, StatusDone, StatusClosed:
+		return true
+	}
+	return false
+}
+
 // Ticket повторяет строку таблицы tickets (и тип Ticket в frontend/src/types.ts).
 type Ticket struct {
 	ID          int64      `json:"id"`
@@ -129,4 +146,42 @@ func List(ctx context.Context, db *pgxpool.Pool, userID int64) ([]Row, error) {
 
 func ByID(ctx context.Context, db *pgxpool.Pool, id int64) (Ticket, error) {
 	return scanTicket(db.QueryRow(ctx, `SELECT `+ticketColumns+` FROM tickets t WHERE t.id = $1`, id))
+}
+
+// Patch — изменения, которые вносит администратор. nil — поле не меняется.
+type Patch struct {
+	Status   *Status   `json:"status"`
+	Priority *Priority `json:"priority"`
+}
+
+func (p Patch) Validate() users.Fields {
+	f := users.Fields{}
+	if p.Status == nil && p.Priority == nil {
+		f["status"] = "Укажите новый статус или приоритет"
+	}
+	if p.Status != nil && !p.Status.Valid() {
+		f["status"] = "Неизвестный статус"
+	}
+	if p.Priority != nil && !p.Priority.Valid() {
+		f["priority"] = "Выберите приоритет"
+	}
+	return f
+}
+
+// Update меняет статус и/или приоритет одним запросом, без чтения заявки заранее — так два администратора,
+// меняющие одну заявку одновременно, не затрут изменения друг друга (один меняет статус, другой приоритет).
+// Дата закрытия ставится при переходе в «Закрыта» (повторное закрытие её не сдвигает) и стирается при
+// возврате в работу — этого требует ограничение CHECK в таблице. Дата обновления меняется, только если
+// что-то действительно изменилось. В SET справа от «=» стоят старые значения столбцов.
+func Update(ctx context.Context, db *pgxpool.Pool, id int64, p Patch) (Ticket, error) {
+	return scanTicket(db.QueryRow(ctx,
+		`UPDATE tickets AS t SET
+		   status     = COALESCE($2, status),
+		   priority   = COALESCE($3, priority),
+		   closed_at  = CASE WHEN COALESCE($2, status) = 'closed' THEN COALESCE(closed_at, now()) END,
+		   updated_at = CASE WHEN (COALESCE($2, status), COALESCE($3, priority)) IS DISTINCT FROM (status, priority)
+		                     THEN now() ELSE updated_at END
+		 WHERE id = $1
+		 RETURNING `+ticketColumns,
+		id, p.Status, p.Priority))
 }

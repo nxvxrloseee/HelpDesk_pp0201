@@ -1,12 +1,12 @@
 // Слой доступа к данным. Сигнатуры повторяют REST API из docs/design.md (раздел 7).
 //
 // Разработка инкрементная (docs/design.md, раздел 9), поэтому сейчас здесь две части:
-//   • через Go-сервер: аккаунты, профиль, категории, данные пользователя для админа (инкремент 1, неделя 4);
-//   • на тестовых данных (mockData + localStorage): заявки, переписка, статистика — переедут
-//     на сервер в инкрементах 2–6. Страницы при этом не меняются.
+//   • через Go-сервер: аккаунты и профиль (инкремент 1, неделя 4), создание и просмотр заявок (инкремент 2, неделя 5);
+//   • на тестовых данных (mockData + localStorage): переписка, смена статуса и приоритета, статистика —
+//     переедут на сервер в инкрементах 3–6. Страницы при этом не меняются.
 
 import type { Category, Comment, Priority, Role, Status, Ticket, User } from '../types'
-import { mockCategories, mockComments, mockTickets, mockUsers } from './mockData'
+import { mockComments, mockUsers } from './mockData'
 
 export class ApiError extends Error {
   status: number
@@ -45,7 +45,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
   return body as T
 }
 
-// Текущий пользователь нужен функциям на тестовых данных (чьи заявки показывать, кто автор).
+// Текущий пользователь нужен функциям на тестовых данных (кто автор комментария, админ ли он).
 // Его сообщает сервер при входе/регистрации/проверке сессии.
 let sessionUser: User | null = null
 
@@ -90,33 +90,82 @@ export function listCategories(): Promise<Category[]> {
   return request<Category[]>('/api/categories')
 }
 
-export async function getUser(id: number): Promise<User & { ticketCount: number }> {
-  const u = await request<User & { ticketCount: number }>(`/api/admin/users/${id}`)
-  // Заявки пока в тестовых данных — считаем по ним, чтобы число совпадало с таблицей (до недели 5).
-  return { ...u, ticketCount: db.tickets.filter((t) => t.userId === id).length }
+export function getUser(id: number): Promise<User & { ticketCount: number }> {
+  return request<User & { ticketCount: number }>(`/api/admin/users/${id}`)
 }
 
-// ───── Тестовые данные (заявки, переписка, статистика) ─────
+// ───── Заявки (сервер) ─────
+
+export interface TicketFilter {
+  q?: string // название или номер (#12 / 12)
+  status?: Status | ''
+  categoryId?: number | ''
+  priority?: Priority | ''
+  sort?: 'created_desc' | 'created_asc'
+}
+
+export const EMPTY_FILTER: TicketFilter = { q: '', status: '', categoryId: '', priority: '', sort: 'created_desc' }
+
+export type TicketRow = Ticket & { authorName: string }
+
+// listTickets: сервер отдаёт свои заявки пользователю и все — администратору, новые сверху.
+// Поиск и фильтры пока применяются здесь, к полученному списку; на сервер они переедут в инкременте 5 (неделя 8).
+export async function listTickets(f: TicketFilter = {}): Promise<TicketRow[]> {
+  let list = (await request<TicketRow[]>('/api/tickets')).map(withOverride)
+
+  const q = f.q?.trim().toLowerCase()
+  if (q) {
+    const num = /^#?\d+$/.test(q) ? Number(q.replace('#', '')) : null
+    list = list.filter((t) => t.id === num || t.title.toLowerCase().includes(q))
+  }
+  if (f.status) list = list.filter((t) => t.status === f.status)
+  if (f.categoryId) list = list.filter((t) => t.categoryId === f.categoryId)
+  if (f.priority) list = list.filter((t) => t.priority === f.priority)
+  if (f.sort === 'created_asc') list.reverse()
+  return list
+}
+
+export async function getTicket(id: number): Promise<{ ticket: Ticket; author: User }> {
+  const r = await request<{ ticket: Ticket; author: User }>(`/api/tickets/${id}`)
+  return { ...r, ticket: withOverride(r.ticket) }
+}
+
+export function createTicket(input: {
+  title: string
+  description: string
+  categoryId: number
+  priority: Priority
+}): Promise<Ticket> {
+  return request<Ticket>('/api/tickets', { method: 'POST', json: input })
+}
+
+// ───── Тестовые данные (переписка, смена статуса, статистика) ─────
+//
+// Заявки уже в БД, поэтому здесь хранится только то, что сервер ещё не умеет:
+//   • overrides — статус и приоритет, изменённые администратором (до инкремента 3, неделя 6);
+//   • comments — переписка (до инкремента 4, неделя 7). Демо-переписка привязана к номерам
+//     демо-заявок 1–18, которые сервер создаёт при первом запуске (backend/internal/tickets/seed.go).
+
+type Override = Pick<Ticket, 'status' | 'priority' | 'closedAt' | 'updatedAt'>
 
 interface DB {
-  users: User[] // справочник имён авторов; совпадает с демо-пользователями в БД (id 1–5)
-  tickets: Ticket[]
+  users: User[] // справочник имён авторов комментариев; совпадает с демо-пользователями в БД (id 1–5)
   comments: Comment[]
+  overrides: Record<number, Partial<Override>>
 }
 
-const DB_KEY = 'helpdesk-mock-db-v2'
+const DB_KEY = 'helpdesk-mock-db-v3'
 
 function load(): DB {
   try {
-    // Данные недели 2 (с паролями и мнимой сессией) больше не нужны.
-    localStorage.removeItem('helpdesk-mock-db-v1')
-    localStorage.removeItem('helpdesk-session')
+    // Прежние версии тестовых данных (с заявками в браузере) больше не нужны.
+    for (const k of ['helpdesk-mock-db-v1', 'helpdesk-mock-db-v2', 'helpdesk-session']) localStorage.removeItem(k)
     const raw = localStorage.getItem(DB_KEY)
     if (raw) return JSON.parse(raw) as DB
   } catch {
     // нет доступа к localStorage или испорченные данные — начинаем с тестовых
   }
-  return structuredClone({ users: mockUsers, tickets: mockTickets, comments: mockComments })
+  return structuredClone({ users: mockUsers, comments: mockComments, overrides: {} })
 }
 
 const db = load()
@@ -136,22 +185,16 @@ const nextId = (items: { id: number }[]) => items.reduce((m, x) => Math.max(m, x
 
 const now = () => new Date().toISOString()
 
-// Настоящий сервер всегда присылает новый JSON; отдаём копии, чтобы страницы не держали ссылки на «базу».
-const copy = <T>(x: T): T => structuredClone(x)
+function withOverride<T extends Ticket>(t: T): T {
+  return { ...t, ...db.overrides[t.id] }
+}
 
 function currentUser(): User {
   if (!sessionUser) throw new ApiError(401, 'Требуется вход в систему')
   return sessionUser
 }
 
-function requireAdmin(): User {
-  const u = currentUser()
-  if (u.role !== 'admin') throw new ApiError(403, 'Доступно только администратору')
-  return u
-}
-
-// Автор по id: из справочника демо-пользователей, сам вошедший пользователь или заглушка
-// (пользователи, зарегистрированные на неделе 4, есть только в БД).
+// Автор комментария по id: из справочника демо-пользователей, сам вошедший пользователь или заглушка.
 function userById(id: number): User {
   return (
     db.users.find((u) => u.id === id) ??
@@ -161,101 +204,19 @@ function userById(id: number): User {
   )
 }
 
-function findTicketFor(user: User, id: number): Ticket {
-  const t = db.tickets.find((x) => x.id === id)
-  if (!t || (user.role !== 'admin' && t.userId !== user.id)) {
-    throw new ApiError(404, 'Заявка не найдена')
-  }
-  return t
-}
-
-function fail(fields: Record<string, string>) {
-  if (Object.keys(fields).length > 0) throw new ApiError(422, 'Проверьте введённые данные', fields)
-}
-
-export interface TicketFilter {
-  q?: string // название или номер (#12 / 12)
-  status?: Status | ''
-  categoryId?: number | ''
-  priority?: Priority | ''
-  sort?: 'created_desc' | 'created_asc'
-}
-
-export const EMPTY_FILTER: TicketFilter = { q: '', status: '', categoryId: '', priority: '', sort: 'created_desc' }
-
-export type TicketRow = Ticket & { authorName: string }
-
-export async function listTickets(f: TicketFilter = {}): Promise<TicketRow[]> {
-  await delay()
-  const u = currentUser()
-  let list = u.role === 'admin' ? db.tickets : db.tickets.filter((t) => t.userId === u.id)
-
-  const q = f.q?.trim().toLowerCase()
-  if (q) {
-    const num = /^#?\d+$/.test(q) ? Number(q.replace('#', '')) : null
-    list = list.filter((t) => t.id === num || t.title.toLowerCase().includes(q))
-  }
-  if (f.status) list = list.filter((t) => t.status === f.status)
-  if (f.categoryId) list = list.filter((t) => t.categoryId === f.categoryId)
-  if (f.priority) list = list.filter((t) => t.priority === f.priority)
-
-  const dir = f.sort === 'created_asc' ? 1 : -1
-  return [...list]
-    .sort((a, b) => dir * a.createdAt.localeCompare(b.createdAt))
-    .map((t) => ({ ...t, authorName: userById(t.userId).fullName }))
-}
-
-export async function getTicket(id: number): Promise<{ ticket: Ticket; author: User }> {
-  await delay()
-  const ticket = findTicketFor(currentUser(), id)
-  return { ticket: copy(ticket), author: copy(userById(ticket.userId)) }
-}
-
-export async function createTicket(input: {
-  title: string
-  description: string
-  categoryId: number
-  priority: Priority
-}): Promise<Ticket> {
-  await delay()
-  const u = currentUser()
-  if (u.role !== 'user') throw new ApiError(403, 'Заявки создают пользователи')
-  const fields: Record<string, string> = {}
-  const title = input.title.trim()
-  const description = input.description.trim()
-  if (title.length < 3 || title.length > 200) fields.title = 'Название — от 3 до 200 символов'
-  if (description.length < 10) fields.description = 'Опишите проблему подробнее (минимум 10 символов)'
-  if (!mockCategories.some((c) => c.id === input.categoryId)) fields.categoryId = 'Выберите категорию'
-  fail(fields)
-  const t: Ticket = {
-    id: nextId(db.tickets),
-    userId: u.id,
-    categoryId: input.categoryId,
-    title,
-    description,
-    priority: input.priority,
-    status: 'new',
-    createdAt: now(),
-    updatedAt: now(),
-    closedAt: null,
-  }
-  db.tickets.push(t)
-  save()
-  return copy(t)
-}
-
 export async function updateTicket(id: number, patch: { status?: Status; priority?: Priority }): Promise<Ticket> {
+  if (currentUser().role !== 'admin') throw new ApiError(403, 'Доступно только администратору')
+  const { ticket } = await getTicket(id) // заодно проверка, что заявка есть
   await delay()
-  const admin = requireAdmin()
-  const t = findTicketFor(admin, id)
-  if (patch.priority) t.priority = patch.priority
+  const o: Partial<Override> = { ...db.overrides[id], updatedAt: now() }
+  if (patch.priority) o.priority = patch.priority
   if (patch.status) {
-    t.status = patch.status
-    t.closedAt = patch.status === 'closed' ? now() : null
+    o.status = patch.status
+    o.closedAt = patch.status === 'closed' ? (ticket.closedAt ?? now()) : null
   }
-  t.updatedAt = now()
+  db.overrides[id] = o
   save()
-  return copy(t)
+  return { ...ticket, ...o }
 }
 
 export interface CommentView extends Comment {
@@ -263,8 +224,7 @@ export interface CommentView extends Comment {
 }
 
 export async function listComments(ticketId: number): Promise<CommentView[]> {
-  await delay()
-  findTicketFor(currentUser(), ticketId)
+  await getTicket(ticketId) // доступ проверяет сервер: чужая заявка — 404
   return db.comments
     .filter((c) => c.ticketId === ticketId)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -275,14 +235,13 @@ export async function listComments(ticketId: number): Promise<CommentView[]> {
 }
 
 export async function addComment(ticketId: number, body: string): Promise<void> {
-  await delay()
   const u = currentUser()
-  const t = findTicketFor(u, ticketId)
-  if (t.status === 'closed') throw new ApiError(409, 'Заявка закрыта, комментарии недоступны')
+  const { ticket } = await getTicket(ticketId)
+  await delay()
+  if (ticket.status === 'closed') throw new ApiError(409, 'Заявка закрыта, комментарии недоступны')
   const text = body.trim()
   if (!text) throw new ApiError(422, 'Введите текст сообщения', { body: 'Введите текст сообщения' })
   db.comments.push({ id: nextId(db.comments), ticketId, authorId: u.id, body: text, createdAt: now() })
-  t.updatedAt = now()
   save()
 }
 
@@ -296,10 +255,10 @@ export interface Stats {
   critical: number
 }
 
+// Статистика пока считается здесь по списку всех заявок с сервера (сервер её посчитает в инкременте 6).
 export async function getStats(): Promise<Stats> {
-  await delay()
-  requireAdmin()
-  const t = db.tickets
+  if (currentUser().role !== 'admin') throw new ApiError(403, 'Доступно только администратору')
+  const t = await listTickets()
   const count = (p: (x: Ticket) => boolean) => t.filter(p).length
   return {
     total: t.length,
@@ -312,8 +271,8 @@ export async function getStats(): Promise<Stats> {
   }
 }
 
-// Сброс тестовых заявок и переписки (кнопка на странице входа — удобно для демонстрации).
-// Аккаунты хранятся в БД и не сбрасываются.
+// Сброс тестовой переписки и изменённых статусов (кнопка на странице входа — удобно для демонстрации).
+// Аккаунты и заявки хранятся в БД и не сбрасываются.
 export function resetMockData() {
   try {
     localStorage.removeItem(DB_KEY)

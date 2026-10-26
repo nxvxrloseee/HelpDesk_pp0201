@@ -1,7 +1,8 @@
-// Тестовые заявки и переписка (до переезда в БД, инкременты 2–4). Пользователи здесь — только справочник
+// Тестовая переписка (до переезда в БД, инкремент 4). Заявки уже в БД: те же 18 демо-заявок создаёт сервер
+// (backend/internal/tickets/seed.go), переписка привязана к их номерам. Пользователи здесь — только справочник
 // имён: они совпадают с демо-пользователями в БД (backend/internal/users/seed.go), пароли хранит сервер.
 
-import type { Category, Comment, Ticket, User } from '../types'
+import type { Comment, User } from '../types'
 
 export const mockUsers: User[] = [
   { id: 1, email: 'admin@helpdesk.local', fullName: 'Сергей Админов', phone: '+7 900 100-00-01', role: 'admin', createdAt: '2026-09-01T08:00:00Z' },
@@ -9,35 +10,6 @@ export const mockUsers: User[] = [
   { id: 3, email: 'ivanov@helpdesk.local', fullName: 'Дмитрий Иванов', phone: '+7 921 555-12-34', role: 'user', createdAt: '2026-09-05T12:40:00Z' },
   { id: 4, email: 'smirnova@helpdesk.local', fullName: 'Ольга Смирнова', phone: null, role: 'user', createdAt: '2026-09-10T07:30:00Z' },
   { id: 5, email: 'kozlov@helpdesk.local', fullName: 'Павел Козлов', phone: null, role: 'user', createdAt: '2026-09-15T14:05:00Z' },
-]
-
-export const mockCategories: Category[] = [
-  { id: 1, name: 'Техническая проблема' },
-  { id: 2, name: 'Проблема с аккаунтом' },
-  { id: 3, name: 'Ошибка программы' },
-  { id: 4, name: 'Консультация' },
-  { id: 5, name: 'Другое' },
-]
-
-export const mockTickets: Ticket[] = [
-  { id: 1, userId: 2, categoryId: 1, title: 'Не печатает принтер в бухгалтерии', description: 'Принтер HP в кабинете 214 принимает задание, но ничего не печатает. На экране принтера горит жёлтый индикатор.', priority: 'high', status: 'closed', createdAt: '2026-09-20T09:14:00Z', updatedAt: '2026-09-22T11:30:00Z', closedAt: '2026-09-22T11:30:00Z' },
-  { id: 2, userId: 3, categoryId: 2, title: 'Не могу войти в корпоративную почту', description: 'После отпуска при входе в почту пишет «неверный пароль», хотя пароль не менял.', priority: 'medium', status: 'closed', createdAt: '2026-09-21T08:02:00Z', updatedAt: '2026-09-21T13:45:00Z', closedAt: '2026-09-21T13:45:00Z' },
-  { id: 3, userId: 2, categoryId: 3, title: '1С вылетает при формировании отчёта', description: 'При формировании оборотно-сальдовой ведомости за квартал 1С закрывается без сообщения об ошибке. За месяц отчёт строится нормально.', priority: 'critical', status: 'done', createdAt: '2026-09-22T10:20:00Z', updatedAt: '2026-09-24T16:10:00Z', closedAt: null },
-  { id: 4, userId: 4, categoryId: 4, title: 'Как подключить второй монитор к ноутбуку', description: 'Выдали второй монитор, но не понимаю, каким кабелем его подключить к ноутбуку Lenovo.', priority: 'low', status: 'done', createdAt: '2026-09-23T07:45:00Z', updatedAt: '2026-09-23T09:20:00Z', closedAt: null },
-  { id: 5, userId: 5, categoryId: 1, title: 'Медленно работает интернет на 3 этаже', description: 'Со вчерашнего дня на всём третьем этаже страницы открываются по минуте, видеозвонки обрываются.', priority: 'medium', status: 'in_progress', createdAt: '2026-09-25T06:55:00Z', updatedAt: '2026-09-26T10:00:00Z', closedAt: null },
-  { id: 6, userId: 2, categoryId: 2, title: 'Заблокирована учётная запись после смены пароля', description: 'Сменила пароль по требованию системы, теперь при входе в Windows пишет, что учётная запись заблокирована.', priority: 'high', status: 'waiting', createdAt: '2026-09-26T08:30:00Z', updatedAt: '2026-09-26T09:15:00Z', closedAt: null },
-  { id: 7, userId: 3, categoryId: 3, title: 'Ошибка при сохранении документа в CRM', description: 'При сохранении карточки клиента появляется окно «Ошибка 0x80070005», изменения не сохраняются.', priority: 'medium', status: 'in_progress', createdAt: '2026-09-28T11:10:00Z', updatedAt: '2026-09-29T08:40:00Z', closedAt: null },
-  { id: 8, userId: 2, categoryId: 5, title: 'Заказать новую клавиатуру для рабочего места', description: 'На клавиатуре западают клавиши Enter и пробел. Прошу заменить.', priority: 'low', status: 'accepted', createdAt: '2026-09-30T12:00:00Z', updatedAt: '2026-10-01T07:30:00Z', closedAt: null },
-  { id: 9, userId: 4, categoryId: 1, title: 'Сервер файлового хранилища недоступен', description: 'Сетевой диск S: не открывается ни у кого в отделе продаж. Работа отдела остановлена.', priority: 'critical', status: 'in_progress', createdAt: '2026-10-01T06:20:00Z', updatedAt: '2026-10-01T06:50:00Z', closedAt: null },
-  { id: 10, userId: 5, categoryId: 4, title: 'Консультация по настройке VPN из дома', description: 'Планирую работать удалённо два дня в неделю. Подскажите, как настроить VPN на домашнем компьютере.', priority: 'low', status: 'waiting', createdAt: '2026-10-02T15:25:00Z', updatedAt: '2026-10-03T08:10:00Z', closedAt: null },
-  { id: 11, userId: 2, categoryId: 3, title: 'Не отображаются вложения в письмах Outlook', description: 'Во входящих письмах значок скрепки есть, но сами вложения не видны и не скачиваются.', priority: 'medium', status: 'accepted', createdAt: '2026-10-03T09:05:00Z', updatedAt: '2026-10-03T10:00:00Z', closedAt: null },
-  { id: 12, userId: 3, categoryId: 1, title: 'Не работает проектор в переговорной', description: 'Проектор в переговорной «Волга» включается, но показывает «Нет сигнала» с любым ноутбуком.', priority: 'high', status: 'done', createdAt: '2026-10-05T07:00:00Z', updatedAt: '2026-10-05T09:35:00Z', closedAt: null },
-  { id: 13, userId: 4, categoryId: 2, title: 'Нужен доступ к общей папке отдела продаж', description: 'Перевели в отдел продаж, прошу выдать доступ на чтение и запись к папке «Продажи/Договоры».', priority: 'medium', status: 'closed', createdAt: '2026-10-06T08:15:00Z', updatedAt: '2026-10-07T10:00:00Z', closedAt: '2026-10-07T10:00:00Z' },
-  { id: 14, userId: 5, categoryId: 5, title: 'Установить программу для работы с PDF', description: 'Нужна программа, чтобы редактировать и подписывать PDF-документы.', priority: 'low', status: 'new', createdAt: '2026-10-07T13:40:00Z', updatedAt: '2026-10-07T13:40:00Z', closedAt: null },
-  { id: 15, userId: 2, categoryId: 1, title: 'Шумит системный блок под столом', description: 'Системный блок стал очень громко гудеть, особенно при включении. Иногда сам перезагружается.', priority: 'medium', status: 'new', createdAt: '2026-10-08T10:50:00Z', updatedAt: '2026-10-08T10:50:00Z', closedAt: null },
-  { id: 16, userId: 3, categoryId: 3, title: 'Сайт компании выдаёт ошибку 500 при оформлении заказа', description: 'Клиенты звонят и жалуются: на последнем шаге оформления заказа появляется «Internal Server Error».', priority: 'critical', status: 'new', createdAt: '2026-10-09T07:05:00Z', updatedAt: '2026-10-09T07:05:00Z', closedAt: null },
-  { id: 17, userId: 4, categoryId: 4, title: 'Как настроить подпись в электронной почте', description: 'Подскажите, как добавить в письма подпись с должностью и телефоном по шаблону компании.', priority: 'low', status: 'new', createdAt: '2026-10-10T11:30:00Z', updatedAt: '2026-10-10T11:30:00Z', closedAt: null },
-  { id: 18, userId: 2, categoryId: 2, title: 'Не приходит код двухфакторной аутентификации', description: 'При входе в личный кабинет поставщика SMS с кодом не приходит уже третий раз подряд.', priority: 'high', status: 'new', createdAt: '2026-10-11T08:20:00Z', updatedAt: '2026-10-11T08:20:00Z', closedAt: null },
 ]
 
 export const mockComments: Comment[] = [

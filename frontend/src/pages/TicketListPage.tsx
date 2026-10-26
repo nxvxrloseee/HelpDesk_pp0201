@@ -11,15 +11,21 @@ export function TicketListPage({ admin = false }: { admin?: boolean }) {
   const [filter, setFilter] = useState<api.TicketFilter>(api.EMPTY_FILTER)
   // Результат хранится вместе с фильтром, по которому он получен: пока они не совпадают — идёт загрузка.
   const [result, setResult] = useState<{ filter: api.TicketFilter; tickets: api.TicketRow[] } | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const { categories, error: catError } = useCategories()
   const tickets = result?.tickets ?? null
   const loading = result?.filter !== filter
 
   useEffect(() => {
     let cancelled = false
-    api.listTickets(filter).then((t) => {
-      if (!cancelled) setResult({ filter, tickets: t })
-    })
+    api
+      .listTickets(filter)
+      .then((t) => {
+        if (!cancelled) setResult({ filter, tickets: t })
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof api.ApiError ? e.message : 'Не удалось загрузить заявки')
+      })
     return () => {
       cancelled = true
     }
@@ -39,7 +45,7 @@ export function TicketListPage({ admin = false }: { admin?: boolean }) {
         )}
       </div>
 
-      <ErrorBox message={catError} />
+      <ErrorBox message={error ?? catError} />
       <TicketFilters value={filter} categories={categories} onChange={setFilter} />
 
       <section className={`card card-flush${loading && tickets ? ' is-loading' : ''}`} aria-busy={loading}>
@@ -50,7 +56,7 @@ export function TicketListPage({ admin = false }: { admin?: boolean }) {
             basePath={admin ? '/admin/tickets' : '/tickets'}
             showAuthor={admin}
           />
-        ) : (
+        ) : error ? null : (
           <Loading />
         )}
       </section>

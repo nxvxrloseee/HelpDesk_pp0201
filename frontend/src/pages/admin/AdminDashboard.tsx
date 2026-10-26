@@ -8,15 +8,19 @@ import { ErrorBox, Loading } from '../../components/ui'
 export function AdminDashboard() {
   const [stats, setStats] = useState<api.Stats | null>(null)
   const [fresh, setFresh] = useState<api.TicketRow[]>([])
+  const [error, setError] = useState<string | null>(null)
   const { categories, error: catError } = useCategories()
 
   useEffect(() => {
-    Promise.all([api.getStats(), api.listTickets({ status: 'new' })]).then(([s, t]) => {
-      setStats(s)
-      setFresh(t)
-    })
+    Promise.all([api.getStats(), api.listTickets({ status: 'new' })])
+      .then(([s, t]) => {
+        setStats(s)
+        setFresh(t)
+      })
+      .catch((e) => setError(e instanceof api.ApiError ? e.message : 'Не удалось загрузить заявки'))
   }, [])
 
+  if (error) return <ErrorBox message={error} />
   if (!stats) return <Loading />
 
   const tiles = [

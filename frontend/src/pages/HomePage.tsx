@@ -9,12 +9,17 @@ import { useCategories } from '../api/useCategories'
 export function HomePage() {
   const { user } = useAuth()
   const [tickets, setTickets] = useState<api.TicketRow[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const { categories, error: catError } = useCategories()
 
   useEffect(() => {
-    api.listTickets().then(setTickets)
+    api
+      .listTickets()
+      .then(setTickets)
+      .catch((e) => setError(e instanceof api.ApiError ? e.message : 'Не удалось загрузить заявки'))
   }, [])
 
+  if (error) return <ErrorBox message={error} />
   if (!tickets) return <Loading />
 
   const open = tickets.filter((t) => t.status !== 'done' && t.status !== 'closed').length

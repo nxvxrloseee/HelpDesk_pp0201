@@ -17,6 +17,7 @@ import (
 	"helpdesk/internal/config"
 	"helpdesk/internal/db"
 	"helpdesk/internal/httpapi"
+	"helpdesk/internal/tickets"
 	"helpdesk/internal/users"
 )
 
@@ -100,6 +101,12 @@ func seed(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) error {
 		}
 		if n > 0 {
 			slog.Info("созданы демонстрационные пользователи", "count", n)
+		}
+		if n, err = tickets.SeedDemo(ctx, pool); err != nil {
+			return err
+		}
+		if n > 0 {
+			slog.Info("созданы демонстрационные заявки", "count", n)
 		}
 	}
 	return nil

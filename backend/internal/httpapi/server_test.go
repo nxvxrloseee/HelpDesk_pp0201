@@ -61,6 +61,7 @@ func newClient(t *testing.T, srv *httptest.Server) *client {
 type response struct {
 	Status int
 	Body   map[string]any
+	List   []any // ответ-массив (списки)
 	Header http.Header
 }
 
@@ -84,6 +85,9 @@ func (c *client) do(method, path string, body any) response {
 	out := response{Status: res.StatusCode, Header: res.Header}
 	if len(raw) > 0 && raw[0] == '{' {
 		_ = json.Unmarshal(raw, &out.Body)
+	}
+	if len(raw) > 0 && raw[0] == '[' {
+		_ = json.Unmarshal(raw, &out.List)
 	}
 	return out
 }

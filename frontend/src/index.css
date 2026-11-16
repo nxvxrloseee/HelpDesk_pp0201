@@ -417,3 +417,10 @@ textarea.input { resize: vertical; min-height: 80px; }
 }
 
 .is-loading { opacity: 0.55; transition: opacity 0.15s; }
+
+/* Общие состояния интерактивных элементов во всех разделах. */
+a:focus-visible, button:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+.stat-link { color: var(--text); }
+.stat-link:hover { text-decoration: none; border-color: var(--primary); background: var(--primary-soft); }
+.stat-value { font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .page-head > .form-actions { flex-wrap: wrap; justify-content: flex-start; } }

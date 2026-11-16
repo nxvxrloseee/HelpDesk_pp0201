@@ -1,10 +1,6 @@
 // Слой доступа к данным. Сигнатуры повторяют REST API из docs/design.md (раздел 7).
 //
-// Разработка инкрементная (docs/design.md, раздел 9), поэтому сейчас здесь две части:
-//   • через Go-сервер: аккаунты и профиль (инкремент 1, неделя 4), создание и просмотр заявок (инкремент 2,
-//     неделя 5), смена статуса и приоритета администратором (инкремент 3, неделя 6);
-//   • переписка работает через сервер (инкремент 4, неделя 7);
-//     поиск выполняет сервер (инкремент 5); статистика пока считается здесь по списку с сервера. Страницы при этом не меняются.
+// Все операции выполняются через Go REST API и PostgreSQL (инкременты 1–6).
 
 import type { Category, Comment, Priority, Role, Status, Ticket, User } from '../types'
 
@@ -45,7 +41,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
   return body as T
 }
 
-// Текущий пользователь нужен клиентскому расчёту статистики и интерфейсу.
+// Текущий пользователь, полученный при проверке сессии.
 // Его сообщает сервер при входе/регистрации/проверке сессии.
 let sessionUser: User | null = null
 
@@ -160,18 +156,7 @@ export interface Stats {
   critical: number
 }
 
-// Статистика пока считается здесь по списку всех заявок с сервера (сервер её посчитает в инкременте 6, неделя 9).
-export async function getStats(): Promise<Stats> {
-  if (sessionUser?.role !== 'admin') throw new ApiError(403, 'Доступно только администратору')
-  const t = await listTickets()
-  const count = (p: (x: Ticket) => boolean) => t.filter(p).length
-  return {
-    total: t.length,
-    new: count((x) => x.status === 'new'),
-    inProgress: count((x) => x.status === 'in_progress'),
-    done: count((x) => x.status === 'done'),
-    closed: count((x) => x.status === 'closed'),
-    high: count((x) => x.priority === 'high'),
-    critical: count((x) => x.priority === 'critical'),
-  }
+// Статистика вычисляется одним запросом PostgreSQL (неделя 9).
+export function getStats(): Promise<Stats> {
+  return request<Stats>('/api/admin/stats')
 }

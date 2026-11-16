@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import * as api from '../api'
 import { TicketFilters } from '../components/TicketFilters'
 import { TicketTable } from '../components/TicketTable'
@@ -8,7 +8,12 @@ import { ErrorBox, Loading } from '../components/ui'
 
 // Один компонент для «Мои заявки» (/tickets) и «Все заявки» (/admin/tickets).
 export function TicketListPage({ admin = false }: { admin?: boolean }) {
-  const [filter, setFilter] = useState<api.TicketFilter>(api.EMPTY_FILTER)
+  const [params] = useSearchParams()
+  const [filter, setFilter] = useState<api.TicketFilter>(() => ({
+    ...api.EMPTY_FILTER,
+    status: (params.get('status') ?? '') as api.TicketFilter['status'],
+    priority: (params.get('priority') ?? '') as api.TicketFilter['priority'],
+  }))
   // Результат хранится вместе с фильтром, по которому он получен: пока они не совпадают — идёт загрузка.
   const [result, setResult] = useState<{ filter: api.TicketFilter; tickets: api.TicketRow[] } | null>(null)
   const [error, setError] = useState<string | null>(null)

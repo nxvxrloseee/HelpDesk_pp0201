@@ -42,6 +42,8 @@ func New(db *pgxpool.Pool, opts Options) http.Handler {
 	mux.HandleFunc("GET /api/tickets", s.authed(s.listTickets))
 	mux.HandleFunc("POST /api/tickets", s.authed(s.createTicket))
 	mux.HandleFunc("GET /api/tickets/{id}", s.authed(s.getTicket))
+	mux.HandleFunc("GET /api/tickets/{id}/comments", s.authed(s.listComments))
+	mux.HandleFunc("POST /api/tickets/{id}/comments", s.authed(s.addComment))
 
 	// Только для администратора.
 	mux.HandleFunc("PATCH /api/tickets/{id}", s.adminOnly(s.updateTicket))

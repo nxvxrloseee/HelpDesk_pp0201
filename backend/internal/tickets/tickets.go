@@ -125,14 +125,32 @@ func Create(ctx context.Context, db *pgxpool.Pool, userID int64, n NewTicket) (T
 		userID, n.CategoryID, n.Title, n.Description, n.Priority))
 }
 
-// List — заявки, новые сверху. userID = 0 — все заявки (для администратора), иначе только этого пользователя.
-// Поиск, фильтры и постраничный вывод на сервере появятся в инкременте 5 (неделя 8).
-func List(ctx context.Context, db *pgxpool.Pool, userID int64) ([]Row, error) {
+// Filter задаёт сочетание условий поиска. Все условия соединяются через AND.
+type Filter struct {
+	Query       string
+	Number      int64
+	Status      Status
+	CategoryID  int16
+	Priority    Priority
+	OldestFirst bool
+}
+
+func List(ctx context.Context, db *pgxpool.Pool, userID int64, f Filter) ([]Row, error) {
+	// Направление берётся из булевого флага, пользовательский текст в SQL не подставляется.
+	order := "DESC"
+	if f.OldestFirst {
+		order = "ASC"
+	}
 	rows, err := db.Query(ctx,
 		`SELECT `+ticketColumns+`, u.full_name
-		 FROM tickets t JOIN users u ON u.id = t.user_id
-		 WHERE $1 = 0 OR t.user_id = $1
-		 ORDER BY t.created_at DESC, t.id DESC`, userID)
+   FROM tickets t JOIN users u ON u.id=t.user_id
+   WHERE ($1::bigint=0 OR t.user_id=$1)
+     AND ($2::text='' OR strpos(lower(t.title),lower($2))>0 OR t.id=$3)
+     AND ($4::text='' OR t.status::text=$4)
+     AND ($5::smallint=0 OR t.category_id=$5)
+     AND ($6::text='' OR t.priority::text=$6)
+   ORDER BY t.created_at `+order+`, t.id `+order,
+		userID, f.Query, f.Number, f.Status, f.CategoryID, f.Priority)
 	if err != nil {
 		return nil, err
 	}

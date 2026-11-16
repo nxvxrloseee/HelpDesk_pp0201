@@ -16,7 +16,42 @@ func (s *Server) listTickets(w http.ResponseWriter, r *http.Request, u users.Use
 	if u.Role == users.RoleAdmin {
 		owner = 0
 	}
-	list, err := tickets.List(r.Context(), s.db, owner)
+	q := r.URL.Query()
+	f := tickets.Filter{Query: strings.TrimSpace(q.Get("q")), Status: tickets.Status(q.Get("status")), Priority: tickets.Priority(q.Get("priority"))}
+	fields := users.Fields{}
+	if f.Status != "" && !f.Status.Valid() {
+		fields["status"] = "Неизвестный статус"
+	}
+	if f.Priority != "" && !f.Priority.Valid() {
+		fields["priority"] = "Неизвестный приоритет"
+	}
+	if raw := q.Get("category"); raw != "" {
+		n, e := strconv.ParseInt(raw, 10, 16)
+		if e != nil || n < 1 {
+			fields["category"] = "Некорректная категория"
+		} else {
+			f.CategoryID = int16(n)
+		}
+	}
+	switch q.Get("sort") {
+	case "", "created_desc":
+	case "created_asc":
+		f.OldestFirst = true
+	default:
+		fields["sort"] = "Неизвестный порядок сортировки"
+	}
+	if len([]rune(f.Query)) > 200 {
+		fields["q"] = "Поисковый запрос не длиннее 200 символов"
+	}
+	// Номер ищется точно; если ввод не число, остаётся поиск буквальной подстроки.
+	if number, err := strconv.ParseInt(strings.TrimPrefix(f.Query, "#"), 10, 64); err == nil && number > 0 {
+		f.Number = number
+	}
+	if !fields.Empty() {
+		writeFields(w, fields)
+		return
+	}
+	list, err := tickets.List(r.Context(), s.db, owner, f)
 	if err != nil {
 		internalError(w, r, err)
 		return

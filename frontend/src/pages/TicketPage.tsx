@@ -44,7 +44,7 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
         setAuthor(admin ? await api.getUser(author.id) : author)
       })
       .catch((e) => setError(e instanceof api.ApiError ? e.message : 'Не удалось загрузить заявку'))
-    loadComments().catch(() => {})
+    loadComments().catch((e) => setCommentError(e instanceof api.ApiError ? e.message : 'Не удалось загрузить переписку'))
   }, [id, admin, loadComments])
 
   // Поля управления «контролируемые»: пока сервер не подтвердил изменение, в них остаётся прежнее значение,
@@ -81,6 +81,8 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
       await api.addComment(id, body)
       setBody('')
       await loadComments()
+      const latest = await api.getTicket(id)
+      setTicket(latest.ticket)
     } catch (err) {
       setCommentError(err instanceof api.ApiError ? err.message : 'Не удалось отправить')
     } finally {
@@ -143,6 +145,7 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
 
           <section className="card">
             <h2>Переписка</h2>
+            <ErrorBox message={commentError} />
             {comments.length === 0 ? (
               <p className="muted">Сообщений пока нет.</p>
             ) : (
@@ -171,7 +174,6 @@ export function TicketPage({ admin = false }: { admin?: boolean }) {
               <p className="muted">Заявка закрыта — новые сообщения недоступны.</p>
             ) : (
               <form className="comment-form" onSubmit={onComment} noValidate>
-                <ErrorBox message={commentError} />
                 <Textarea
                   rows={3}
                   placeholder={admin ? 'Ответ пользователю…' : 'Ваше сообщение…'}

@@ -1,6 +1,6 @@
 import { useState, type SubmitEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ApiError, resetMockData } from '../api'
+import { ApiError } from '../api'
 import { useAuth } from '../auth/context'
 import { ErrorBox, Field, Input } from '../components/ui'
 
@@ -76,9 +76,6 @@ export function LoginPage() {
               {d.label}
             </button>
           ))}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={resetMockData}>
-            Сбросить тестовую переписку
-          </button>
         </div>
       </div>
     </div>

@@ -3,11 +3,10 @@
 // Разработка инкрементная (docs/design.md, раздел 9), поэтому сейчас здесь две части:
 //   • через Go-сервер: аккаунты и профиль (инкремент 1, неделя 4), создание и просмотр заявок (инкремент 2,
 //     неделя 5), смена статуса и приоритета администратором (инкремент 3, неделя 6);
-//   • на тестовых данных (mockData + localStorage): переписка — переедет на сервер в инкременте 4;
+//   • переписка работает через сервер (инкремент 4, неделя 7);
 //     поиск и статистика пока считаются здесь по списку с сервера (инкременты 5–6). Страницы при этом не меняются.
 
 import type { Category, Comment, Priority, Role, Status, Ticket, User } from '../types'
-import { mockComments, mockUsers } from './mockData'
 
 export class ApiError extends Error {
   status: number
@@ -46,7 +45,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
   return body as T
 }
 
-// Текущий пользователь нужен функциям на тестовых данных (кто автор комментария, админ ли он).
+// Текущий пользователь нужен клиентскому расчёту статистики и интерфейсу.
 // Его сообщает сервер при входе/регистрации/проверке сессии.
 let sessionUser: User | null = null
 
@@ -145,86 +144,16 @@ export function updateTicket(id: number, patch: { status?: Status; priority?: Pr
   return request<Ticket>(`/api/tickets/${id}`, { method: 'PATCH', json: patch })
 }
 
-// ───── Тестовые данные (переписка) ─────
-//
-// Заявки уже в БД, здесь хранится только переписка (до инкремента 4, неделя 7). Демо-переписка привязана
-// к номерам демо-заявок 1–18, которые сервер создаёт при первом запуске (backend/internal/tickets/seed.go).
-
-interface DB {
-  users: User[] // справочник имён авторов комментариев; совпадает с демо-пользователями в БД (id 1–5)
-  comments: Comment[]
-}
-
-const DB_KEY = 'helpdesk-mock-db-v4'
-
-function load(): DB {
-  try {
-    // Прежние версии тестовых данных (с заявками в браузере) больше не нужны.
-    for (const k of ['helpdesk-mock-db-v1', 'helpdesk-mock-db-v2', 'helpdesk-mock-db-v3', 'helpdesk-session']) localStorage.removeItem(k)
-    const raw = localStorage.getItem(DB_KEY)
-    if (raw) return JSON.parse(raw) as DB
-  } catch {
-    // нет доступа к localStorage или испорченные данные — начинаем с тестовых
-  }
-  return structuredClone({ users: mockUsers, comments: mockComments })
-}
-
-const db = load()
-
-function save() {
-  try {
-    localStorage.setItem(DB_KEY, JSON.stringify(db))
-  } catch {
-    // данные останутся только до перезагрузки страницы
-  }
-}
-
-// Имитация сетевой задержки, чтобы были видны состояния загрузки.
-const delay = (ms = 150) => new Promise((r) => setTimeout(r, ms))
-
-const nextId = (items: { id: number }[]) => items.reduce((m, x) => Math.max(m, x.id), 0) + 1
-
-const now = () => new Date().toISOString()
-
-function currentUser(): User {
-  if (!sessionUser) throw new ApiError(401, 'Требуется вход в систему')
-  return sessionUser
-}
-
-// Автор комментария по id: из справочника демо-пользователей, сам вошедший пользователь или заглушка.
-function userById(id: number): User {
-  return (
-    db.users.find((u) => u.id === id) ??
-    (sessionUser?.id === id
-      ? sessionUser
-      : { id, email: '—', fullName: `Пользователь #${id}`, phone: null, role: 'user', createdAt: now() })
-  )
-}
-
 export interface CommentView extends Comment {
   author: { id: number; fullName: string; role: Role }
 }
 
-export async function listComments(ticketId: number): Promise<CommentView[]> {
-  await getTicket(ticketId) // доступ проверяет сервер: чужая заявка — 404
-  return db.comments
-    .filter((c) => c.ticketId === ticketId)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map((c) => {
-      const a = userById(c.authorId)
-      return { ...c, author: { id: a.id, fullName: a.fullName, role: a.role } }
-    })
+export function listComments(ticketId: number): Promise<CommentView[]> {
+  return request<CommentView[]>(`/api/tickets/${ticketId}/comments`)
 }
 
 export async function addComment(ticketId: number, body: string): Promise<void> {
-  const u = currentUser()
-  const { ticket } = await getTicket(ticketId)
-  await delay()
-  if (ticket.status === 'closed') throw new ApiError(409, 'Заявка закрыта, комментарии недоступны')
-  const text = body.trim()
-  if (!text) throw new ApiError(422, 'Введите текст сообщения', { body: 'Введите текст сообщения' })
-  db.comments.push({ id: nextId(db.comments), ticketId, authorId: u.id, body: text, createdAt: now() })
-  save()
+  await request<CommentView>(`/api/tickets/${ticketId}/comments`, { method: 'POST', json: { body } })
 }
 
 export interface Stats {
@@ -239,7 +168,7 @@ export interface Stats {
 
 // Статистика пока считается здесь по списку всех заявок с сервера (сервер её посчитает в инкременте 6, неделя 9).
 export async function getStats(): Promise<Stats> {
-  if (currentUser().role !== 'admin') throw new ApiError(403, 'Доступно только администратору')
+  if (sessionUser?.role !== 'admin') throw new ApiError(403, 'Доступно только администратору')
   const t = await listTickets()
   const count = (p: (x: Ticket) => boolean) => t.filter(p).length
   return {
@@ -251,15 +180,4 @@ export async function getStats(): Promise<Stats> {
     high: count((x) => x.priority === 'high'),
     critical: count((x) => x.priority === 'critical'),
   }
-}
-
-// Сброс тестовой переписки (кнопка на странице входа — удобно для демонстрации).
-// Аккаунты и заявки хранятся в БД и не сбрасываются.
-export function resetMockData() {
-  try {
-    localStorage.removeItem(DB_KEY)
-  } catch {
-    // ничего страшного
-  }
-  location.reload()
 }

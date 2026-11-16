@@ -21,7 +21,10 @@ export function TicketListPage({ admin = false }: { admin?: boolean }) {
     api
       .listTickets(filter)
       .then((t) => {
-        if (!cancelled) setResult({ filter, tickets: t })
+        if (!cancelled) {
+          setResult({ filter, tickets: t })
+          setError(null)
+        }
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof api.ApiError ? e.message : 'Не удалось загрузить заявки')

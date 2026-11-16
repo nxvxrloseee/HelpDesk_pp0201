@@ -17,6 +17,8 @@ export function TicketFilters({ value, categories, onChange }: Props) {
       <input
         className="input filters-search"
         type="search"
+        aria-label="Поиск по названию или номеру заявки"
+        maxLength={200}
         placeholder="Поиск по названию или номеру (#12)"
         value={value.q}
         onChange={(e) => set({ q: e.target.value })}

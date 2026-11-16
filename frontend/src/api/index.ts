@@ -4,7 +4,7 @@
 //   • через Go-сервер: аккаунты и профиль (инкремент 1, неделя 4), создание и просмотр заявок (инкремент 2,
 //     неделя 5), смена статуса и приоритета администратором (инкремент 3, неделя 6);
 //   • переписка работает через сервер (инкремент 4, неделя 7);
-//     поиск и статистика пока считаются здесь по списку с сервера (инкременты 5–6). Страницы при этом не меняются.
+//     поиск выполняет сервер (инкремент 5); статистика пока считается здесь по списку с сервера. Страницы при этом не меняются.
 
 import type { Category, Comment, Priority, Role, Status, Ticket, User } from '../types'
 
@@ -108,21 +108,15 @@ export const EMPTY_FILTER: TicketFilter = { q: '', status: '', categoryId: '', p
 
 export type TicketRow = Ticket & { authorName: string }
 
-// listTickets: сервер отдаёт свои заявки пользователю и все — администратору, новые сверху.
-// Поиск и фильтры пока применяются здесь, к полученному списку; на сервер они переедут в инкременте 5 (неделя 8).
-export async function listTickets(f: TicketFilter = {}): Promise<TicketRow[]> {
-  let list = await request<TicketRow[]>('/api/tickets')
-
-  const q = f.q?.trim().toLowerCase()
-  if (q) {
-    const num = /^#?\d+$/.test(q) ? Number(q.replace('#', '')) : null
-    list = list.filter((t) => t.id === num || t.title.toLowerCase().includes(q))
-  }
-  if (f.status) list = list.filter((t) => t.status === f.status)
-  if (f.categoryId) list = list.filter((t) => t.categoryId === f.categoryId)
-  if (f.priority) list = list.filter((t) => t.priority === f.priority)
-  if (f.sort === 'created_asc') list.reverse()
-  return list
+// Поиск, фильтры и сортировка выполняются в PostgreSQL (неделя 8).
+export function listTickets(f: TicketFilter = {}): Promise<TicketRow[]> {
+  const q = new URLSearchParams()
+  if (f.q?.trim()) q.set('q', f.q.trim())
+  if (f.status) q.set('status', f.status)
+  if (f.categoryId) q.set('category', String(f.categoryId))
+  if (f.priority) q.set('priority', f.priority)
+  if (f.sort) q.set('sort', f.sort)
+  return request<TicketRow[]>(`/api/tickets?${q}`)
 }
 
 export function getTicket(id: number): Promise<{ ticket: Ticket; author: User }> {

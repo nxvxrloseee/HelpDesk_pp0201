@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -48,9 +50,28 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 		writeError(w, http.StatusUnsupportedMediaType, "Ожидается JSON (Content-Type: application/json)")
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
+	reader := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	var raw json.RawMessage
+	err := reader.Decode(&raw)
+	if err == nil {
+		var extra json.RawMessage
+		if e := reader.Decode(&extra); e != io.EOF {
+			if e == nil {
+				err = errors.New("несколько JSON-значений")
+			} else {
+				err = e
+			}
+		}
+	}
+	if err == nil && (len(raw) == 0 || raw[0] != '{') {
+		err = errors.New("ожидается объект JSON")
+	}
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		err = dec.Decode(dst)
+	}
+	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			writeError(w, http.StatusRequestEntityTooLarge, "Слишком большой запрос")

@@ -16,35 +16,50 @@ export function ProfilePage() {
   const [pw, setPw] = useState({ oldPassword: '', newPassword: '', confirm: '' })
   const [pwFields, setPwFields] = useState<Record<string, string>>({})
   const [pwMsg, setPwMsg] = useState<string | null>(null)
+  const [pwError, setPwError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
 
   async function onSave(e: SubmitEvent) {
     e.preventDefault()
     setMsg(null)
     setError(null)
+    setSaving(true)
     try {
       setUser(await api.updateProfile(form))
       setFields({})
       setMsg('Данные профиля сохранены')
     } catch (err) {
-      if (err instanceof api.ApiError) setFields(err.fields)
-      else setError('Не удалось сохранить')
+      if (err instanceof api.ApiError) {
+        setFields(err.fields)
+        if (Object.keys(err.fields).length === 0) setError(err.message)
+      } else setError('Не удалось сохранить')
+    } finally {
+      setSaving(false)
     }
   }
 
   async function onPassword(e: SubmitEvent) {
     e.preventDefault()
     setPwMsg(null)
+    setPwError(null)
     if (pw.newPassword !== pw.confirm) {
       setPwFields({ confirm: 'Пароли не совпадают' })
       return
     }
+    setChangingPassword(true)
     try {
       await api.changePassword(pw.oldPassword, pw.newPassword)
       setPw({ oldPassword: '', newPassword: '', confirm: '' })
       setPwFields({})
       setPwMsg('Пароль изменён')
     } catch (err) {
-      if (err instanceof api.ApiError) setPwFields(err.fields)
+      if (err instanceof api.ApiError) {
+        setPwFields(err.fields)
+        if (Object.keys(err.fields).length === 0) setPwError(err.message)
+      } else setPwError('Не удалось изменить пароль')
+    } finally {
+      setChangingPassword(false)
     }
   }
 
@@ -73,7 +88,7 @@ export function ProfilePage() {
           <Field label="Email" error={fields.email}>
             <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </Field>
-          <Field label="Телефон" hint="Необязательно">
+          <Field label="Телефон" hint="Необязательно" error={fields.phone}>
             <Input
               type="tel"
               value={form.phone}
@@ -82,12 +97,13 @@ export function ProfilePage() {
             />
           </Field>
           <div className="form-actions">
-            <button className="btn btn-primary">Сохранить</button>
+            <button className="btn btn-primary" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
           </div>
         </form>
 
         <form className="card" onSubmit={onPassword} noValidate>
           <h2>Смена пароля</h2>
+          <ErrorBox message={pwError} />
           {pwMsg && <div className="alert alert-success">{pwMsg}</div>}
           <Field label="Текущий пароль" error={pwFields.oldPassword}>
             <Input
@@ -114,7 +130,7 @@ export function ProfilePage() {
             />
           </Field>
           <div className="form-actions">
-            <button className="btn btn-primary">Изменить пароль</button>
+            <button className="btn btn-primary" disabled={changingPassword}>{changingPassword ? 'Сохранение…' : 'Изменить пароль'}</button>
           </div>
         </form>
       </div>

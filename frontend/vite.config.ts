@@ -5,9 +5,9 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   server: {
-    // Запросы /api уходят на Go-сервер (появится на неделе 3), браузер видит один адрес — CORS не нужен.
+    // Для изолированного E2E-прогона адрес backend можно изменить через API_PROXY_TARGET.
     proxy: {
-      '/api': 'http://localhost:8080',
+      '/api': process.env.API_PROXY_TARGET ?? 'http://localhost:8080',
     },
   },
 })

@@ -1,5 +1,7 @@
 .env
 *.env.local
+.env.*
+!.env.example
 
 .idea/
 .vscode/
@@ -8,4 +10,11 @@
 backend/bin/
 
 .playwright-mcp/
+
+# Logs and test artifacts
+*.log
+coverage/
+coverage.out
+playwright-report/
+test-results/
 
